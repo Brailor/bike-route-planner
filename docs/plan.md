@@ -545,8 +545,14 @@ OAuth 2.0 PKCE (`write_notes`), nearby duplicate-note check, current OSM way tag
     `S256` PKCE, CSRF state consumed once, tokens keyed by site, blocked-storage safe), and
     `osm/openstreetmap/OpenStreetMapReporter.ts` (create note, open nearby notes, note status, way tags incl. 404/410).
     Unit-tested; 29 mutation checks caught
-- [ ] Report-to-OSM UI in the flag editor (pre-filled note, nearby open notes, current way tags, OAuth connect, "Edit
+- [x] Report-to-OSM UI in the flag editor (pre-filled note, nearby open notes, current way tags, OAuth connect, "Edit
       in iD" link) and reported/resolved status in `FlagList`
+  - `OsmProvider` / `OsmContext` (wired in `App.tsx`, finishes OAuth redirect and reopens the flag's report panel,
+    cleans the URL query string), store actions (`openOsmReport`, `closeOsmReport`, `setFlagOsmReport`),
+    `OsmReportPanel` (nearby duplicate-note check, current OSM way tags enriching untouched notes, reason guidance and
+    `too_steep` caution, connect/disconnect, 401/403 re-auth handling, "Edit in iD" link), and `FlagList`
+    (`OSM #<id> · Reported / Resolved` badge + "Check status" refresh). Unit, provider and component tests; 15
+    mutation checks caught
 - [ ] Playwright e2e with stubbed OSM API, plus manual sandbox verification (`master.apis.dev.openstreetmap.org`)
 
 ### M5: Station-to-station discovery

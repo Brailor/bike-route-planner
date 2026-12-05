@@ -13,6 +13,7 @@ import { cumulativeM, flaggedSections, type FlaggedSection } from '../track/sect
 import type {
   AvoidFlag,
   LonLat,
+  OsmReport,
   Profile,
   ProfileSettings,
   SavedRoute,
@@ -126,6 +127,8 @@ interface PlannerState {
   flagsVisible: boolean;
   /** The flag open for editing in the panel, highlighted on the map. */
   editingFlagId: string | undefined;
+  /** The flag whose "Report to OpenStreetMap" panel is open (ADR 0020). */
+  reportingFlagId: string | undefined;
   /**
    * Names of waypoints picked by address search, by `pointKey`. Points placed or dragged on the map have none.
    * Keyed by position, not index, so the names follow undo/redo and drop off when a point is dragged away.
@@ -190,6 +193,11 @@ interface PlannerState {
   loadFlags: (saved: AvoidFlag[]) => void;
   setFlagsVisible: (visible: boolean) => void;
   editFlag: (id: string | undefined) => void;
+  /** Opens a flag's "Report to OpenStreetMap" form (showing the flags layer if hidden). */
+  openOsmReport: (id: string) => void;
+  closeOsmReport: () => void;
+  /** Stores or updates the OSM note record on a flag, closing its report form. */
+  setFlagOsmReport: (id: string, osmReport: OsmReport) => void;
   /** Replaces a flag's reason and note (the stretch itself stays) and closes the editor. */
   updateFlag: (id: string, details: FlagDetails) => void;
   deleteFlag: (id: string) => void;
@@ -321,6 +329,7 @@ export const usePlanner = create<PlannerState>()((set, get) => {
     flags: [],
     flagsVisible: true,
     editingFlagId: undefined,
+    reportingFlagId: undefined,
     placeNames: {},
     mapCentre: [INITIAL_VIEW.longitude, INITIAL_VIEW.latitude],
     mapFocus: undefined,
@@ -347,17 +356,34 @@ export const usePlanner = create<PlannerState>()((set, get) => {
     setMapCentre: (mapCentre) => set({ mapCentre }),
     setFlagsVisible: (flagsVisible) =>
       // A hidden flag can't stay highlighted for editing.
-      set(flagsVisible ? { flagsVisible } : { flagsVisible, editingFlagId: undefined }),
-    editFlag: (editingFlagId) => set({ editingFlagId }),
+      set(
+        flagsVisible
+          ? { flagsVisible }
+          : { flagsVisible, editingFlagId: undefined, reportingFlagId: undefined },
+      ),
+    editFlag: (editingFlagId) =>
+      set((s) => ({
+        editingFlagId,
+        reportingFlagId: s.reportingFlagId === editingFlagId ? s.reportingFlagId : undefined,
+      })),
+    openOsmReport: (id) => set({ flagsVisible: true, editingFlagId: id, reportingFlagId: id }),
+    closeOsmReport: () => set({ reportingFlagId: undefined }),
+    setFlagOsmReport: (id, osmReport) =>
+      set((s) => ({
+        flags: s.flags.map((f) => (f.id === id ? { ...f, osmReport } : f)),
+        reportingFlagId: s.reportingFlagId === id ? undefined : s.reportingFlagId,
+      })),
     updateFlag: (id, details) =>
       set((s) => ({
         flags: s.flags.map((f) => (f.id === id ? withDetails(f, details) : f)),
         editingFlagId: undefined,
+        reportingFlagId: undefined,
       })),
     deleteFlag: (id) =>
       set((s) => ({
         flags: s.flags.filter((f) => f.id !== id),
         editingFlagId: s.editingFlagId === id ? undefined : s.editingFlagId,
+        reportingFlagId: s.reportingFlagId === id ? undefined : s.reportingFlagId,
       })),
     showOnMap: (points) => set({ mapFocus: { points } }),
     undo: () =>
@@ -403,6 +429,7 @@ export const usePlanner = create<PlannerState>()((set, get) => {
         flagDraft: { points: [], trace: undefined, error: undefined },
         flagSelection: undefined,
         editingFlagId: undefined,
+        reportingFlagId: undefined,
       }),
     addDraftPoint: (point) =>
       set((s) => {
@@ -556,6 +583,7 @@ export const usePlanner = create<PlannerState>()((set, get) => {
           flagSelection: undefined,
           flagDraft: undefined,
           editingFlagId: undefined,
+          reportingFlagId: undefined,
           hoverIndex: undefined,
           mapFocus: trackFocus(track),
         };

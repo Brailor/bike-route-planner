@@ -1,6 +1,9 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { resolveOsmConfig } from '../osm/config';
+import { OsmContext, type OsmService } from '../osm/osmContext';
+import type { OsmReporter } from '../osm/types';
 import { usePlanner } from '../state/store';
 import { fixtureRoute } from '../test/route';
 import { FlagList } from './FlagList';
@@ -94,5 +97,98 @@ describe('FlagList', () => {
     act(() => store().editFlag(b));
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
     expect(item(/^Flagged section/).closest('li')).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('opens Report to OSM and offers an Edit in iD link from the flag editor', async () => {
+    store().setRoute(fixtureRoute);
+    store().startFlagSelection();
+    store().confirmFlag({ reason: 'private', note: 'locked gate' });
+    const reporter: OsmReporter = {
+      siteUrl: 'https://www.openstreetmap.org',
+      createNote: vi.fn<OsmReporter['createNote']>(),
+      findNearbyNotes: vi.fn<OsmReporter['findNearbyNotes']>().mockResolvedValue([]),
+      getNoteStatus: vi.fn<OsmReporter['getNoteStatus']>().mockResolvedValue('open'),
+      getWayTags: vi.fn<OsmReporter['getWayTags']>().mockResolvedValue(undefined),
+    };
+    const service: OsmService = {
+      config: resolveOsmConfig({ VITE_OSM_CLIENT_ID: 'cid' }),
+      reporter,
+      token: 'tok',
+      authError: undefined,
+      connect: vi.fn<OsmService['connect']>().mockResolvedValue(undefined),
+      disconnect: vi.fn<OsmService['disconnect']>(),
+      clearAuthError: vi.fn<OsmService['clearAuthError']>(),
+    };
+    render(
+      <OsmContext.Provider value={service}>
+        <FlagList />
+      </OsmContext.Provider>,
+    );
+
+    await userEvent.click(item(/^Private/));
+    const wayId = store().flags[0]?.osmWayIds?.[0];
+    expect(screen.getByRole('link', { name: /Edit in iD/ })).toHaveAttribute(
+      'href',
+      `https://www.openstreetmap.org/edit?editor=id&way=${wayId}`,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Report to OSM…' }));
+    expect(screen.getByRole('textbox', { name: 'OpenStreetMap note' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+  });
+
+  it('shows reported OSM note status and refreshes it to Resolved', async () => {
+    store().setRoute(fixtureRoute);
+    store().startFlagSelection();
+    store().confirmFlag({ reason: 'overgrown' });
+    const flagId = store().flags[0]!.id;
+    store().setFlagOsmReport(flagId, {
+      noteId: 555,
+      url: 'https://www.openstreetmap.org/note/555',
+      reportedAt: '2026-12-05T10:00:00.000Z',
+      status: 'open',
+    });
+
+    const getNoteStatus = vi
+      .fn<OsmReporter['getNoteStatus']>()
+      .mockRejectedValueOnce(new Error('OSM unavailable'))
+      .mockResolvedValueOnce('closed');
+    const reporter: OsmReporter = {
+      siteUrl: 'https://www.openstreetmap.org',
+      createNote: vi.fn<OsmReporter['createNote']>(),
+      findNearbyNotes: vi.fn<OsmReporter['findNearbyNotes']>().mockResolvedValue([]),
+      getNoteStatus,
+      getWayTags: vi.fn<OsmReporter['getWayTags']>().mockResolvedValue(undefined),
+    };
+    const service: OsmService = {
+      config: resolveOsmConfig({}),
+      reporter,
+      token: undefined,
+      authError: undefined,
+      connect: vi.fn<OsmService['connect']>().mockResolvedValue(undefined),
+      disconnect: vi.fn<OsmService['disconnect']>(),
+      clearAuthError: vi.fn<OsmService['clearAuthError']>(),
+    };
+    render(
+      <OsmContext.Provider value={service}>
+        <FlagList />
+      </OsmContext.Provider>,
+    );
+
+    expect(item(/^Overgrown/)).toHaveTextContent('OSM #555 · Reported');
+    await userEvent.click(item(/^Overgrown/));
+    expect(screen.getByRole('link', { name: 'OSM note #555' })).toHaveAttribute(
+      'href',
+      'https://www.openstreetmap.org/note/555',
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Check status' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('OSM unavailable'));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Check status' }));
+    await waitFor(() => expect(item(/^Overgrown/)).toHaveTextContent('OSM #555 · Resolved'));
+    expect(screen.getByText(/remove this flag after the next map update/i)).toBeInTheDocument();
+    expect(store().flags[0]?.osmReport?.status).toBe('closed');
   });
 });

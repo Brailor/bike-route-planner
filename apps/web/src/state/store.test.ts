@@ -265,6 +265,37 @@ describe('editing flags', () => {
     expect(state().flagsVisible).toBe(true);
   });
 
+  it('opens and closes an OSM report panel and saves the report onto the flag', () => {
+    const [a, b] = twoFlags();
+    state().setFlagsVisible(false);
+    state().openOsmReport(a);
+    expect(state().flagsVisible).toBe(true);
+    expect(state().editingFlagId).toBe(a);
+    expect(state().reportingFlagId).toBe(a);
+
+    // Switching to another flag closes the report form; saving a report updates only that flag.
+    state().editFlag(b);
+    expect(state().reportingFlagId).toBeUndefined();
+
+    state().openOsmReport(a);
+    const report = {
+      noteId: 123,
+      url: 'https://www.openstreetmap.org/note/123',
+      reportedAt: '2026-12-05T10:00:00.000Z',
+      status: 'open' as const,
+    };
+    state().setFlagOsmReport(a, report);
+    expect(state().flags.find((f) => f.id === a)?.osmReport).toEqual(report);
+    expect(state().flags.find((f) => f.id === b)?.osmReport).toBeUndefined();
+    expect(state().reportingFlagId).toBeUndefined();
+    expect(state().editingFlagId).toBe(a);
+
+    state().openOsmReport(b);
+    state().closeOsmReport();
+    expect(state().reportingFlagId).toBeUndefined();
+    expect(state().editingFlagId).toBe(b);
+  });
+
   it('brings a flag into view on request', () => {
     state().showOnMap([
       [16.5, 48.2],

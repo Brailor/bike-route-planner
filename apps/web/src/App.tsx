@@ -3,6 +3,7 @@ import { SessionContext } from './account/sessionContext';
 import { useFlagTrace } from './flags/useFlagTrace';
 import { useLoopSearch } from './loops/useLoopSearch';
 import { MapView } from './map/MapView';
+import { OsmProvider } from './osm/OsmProvider';
 import { useRouting } from './routing/useRouting';
 import { useUndoShortcuts } from './state/useUndoShortcuts';
 import { OPEN_LIST, usePersistedList } from './storage/usePersistedList';
@@ -24,9 +25,11 @@ export function App() {
   useTrackCorrection();
   useTrackRoads();
   return (
-    <div className="app">
-      <MapView />
-      <Sidebar />
-    </div>
+    <OsmProvider>
+      <div className="app">
+        <MapView />
+        <Sidebar />
+      </div>
+    </OsmProvider>
   );
 }
