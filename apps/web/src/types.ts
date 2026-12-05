@@ -30,12 +30,21 @@ export interface SavedRoute {
 /** Where a track's elevation came from: its own (a file, the engine), the elevation tiles, or nowhere (no chart). */
 export type TrackElevation = 'file' | 'looked_up' | 'none';
 
+/** An OpenStreetMap note filed from a flag (ADR 0020). */
+export interface OsmReport {
+  noteId: number;
+  url: string;
+  reportedAt: string;
+  status?: 'open' | 'closed';
+}
+
 export interface AvoidFlag {
   id: string;
   geometry: LineString;
   osmWayIds?: number[];
   reason?: 'overgrown' | 'private' | 'too_steep' | 'bad_surface' | 'other';
   note?: string;
+  osmReport?: OsmReport;
   createdAt: string;
 }
 

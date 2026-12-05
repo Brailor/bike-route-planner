@@ -19,9 +19,29 @@ const flag = {
   createdAt: '2026-11-18T09:00:00.000Z',
 };
 
+const osmReport = {
+  noteId: 12345,
+  url: 'https://www.openstreetmap.org/note/12345',
+  reportedAt: '2026-12-05T10:00:00.000Z',
+  status: 'open' as const,
+};
+
 test('parseFlag keeps a valid flag and drops fields the app doesn’t use', () => {
   assert.deepEqual(parseFlag({ ...flag, extra: 'x'.repeat(100) }), flag);
   assert.deepEqual(parseFlag({ ...flag, osmWayIds: [12, 34] }), { ...flag, osmWayIds: [12, 34] });
+  assert.deepEqual(parseFlag({ ...flag, osmReport: { ...osmReport, extra: 'drop' } }), {
+    ...flag,
+    osmReport,
+  });
+  const sandboxReport = {
+    noteId: 7,
+    url: 'https://master.apis.dev.openstreetmap.org/note/7',
+    reportedAt: '2026-12-05T10:00:00.000Z',
+  };
+  assert.deepEqual(parseFlag({ ...flag, osmReport: sandboxReport }), {
+    ...flag,
+    osmReport: sandboxReport,
+  });
   const bare = { id: flag.id, geometry: flag.geometry, createdAt: flag.createdAt };
   assert.deepEqual(parseFlag(bare), bare);
 });
@@ -54,9 +74,24 @@ test('parseFlag refuses anything that isn’t a flag', () => {
     { ...flag, reason: 'muddy' },
     { ...flag, note: 7 },
     { ...flag, note: 'x'.repeat(MAX_NOTE_CHARS + 1) },
+    { ...flag, osmReport: null },
+    { ...flag, osmReport: '12345' },
+    {
+      ...flag,
+      osmReport: { ...osmReport, noteId: 0, url: 'https://www.openstreetmap.org/note/0' },
+    },
+    {
+      ...flag,
+      osmReport: { ...osmReport, noteId: 1.5, url: 'https://www.openstreetmap.org/note/1.5' },
+    },
+    { ...flag, osmReport: { ...osmReport, url: 'https://evil.example/note/12345' } },
+    { ...flag, osmReport: { ...osmReport, url: 'https://www.openstreetmap.org/note/99999' } },
+    { ...flag, osmReport: { ...osmReport, reportedAt: 'never' } },
+    { ...flag, osmReport: { ...osmReport, status: 'pending' } },
   ])
     assert.equal(parseFlag(bad), undefined, JSON.stringify(bad)?.slice(0, 80));
   assert.ok(parseFlag(line(Array.from({ length: MAX_POINTS }, () => [16, 48]))));
+  assert.ok(parseFlag({ ...flag, osmReport: { ...osmReport, status: 'closed' } }));
 });
 
 test('each user lists, replaces and removes only their own items, oldest first', async () => {

@@ -526,6 +526,24 @@ flagging feature, which needs it.
     app answers `/gh`, `/geo` and `/api` itself, so bots don't wake the API; `robots.txt` disallows all. Against
     the live app: e2e 46 passed apart from the `location.spec` flake, `e2e:live` 24 passed
 
+### Reporting flags to OpenStreetMap (added on request)
+
+Decisions: [ADR 0020](adr/0020-reporting-flags-to-osm.md). Agreed 2026-12-05: in-app OSM Notes via API v0.6 with
+OAuth 2.0 PKCE (`write_notes`), nearby duplicate-note check, current OSM way tags, resolution status refresh, and an
+"Edit in iD" deep link.
+
+- [x] Domain model (`AvoidFlag.osmReport`), server validation (`services/api/src/flags.ts`) and pure note formatting /
+      URL helpers (`apps/web/src/osm/format.ts`)
+  - `OsmReport` (`noteId`, `url`, `reportedAt`, `status`) on `AvoidFlag`, kept by `withDetails` and validated by
+    `parseFlag` (positive safe integer ID, OSM production or sandbox note URL, ISO date, `open`/`closed`, extra fields
+    dropped). Pure helpers in `osm/format.ts` (distance midpoint, nearby-notes bbox, relevant tags, note text with way
+    links and cap, iD and note URLs). Each rule confirmed to fail a test when removed or changed
+- [ ] `OsmReporter` adapter (`apps/web/src/osm/`) and OAuth 2.0 PKCE client (`write_notes`), configurable for OSM's
+      dev sandbox
+- [ ] Report-to-OSM UI in the flag editor (pre-filled note, nearby open notes, current way tags, OAuth connect, "Edit
+      in iD" link) and reported/resolved status in `FlagList`
+- [ ] Playwright e2e with stubbed OSM API, plus manual sandbox verification (`master.apis.dev.openstreetmap.org`)
+
 ### M5: Station-to-station discovery
 
 - [ ] To plan after M4

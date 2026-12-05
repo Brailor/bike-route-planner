@@ -84,11 +84,21 @@ describe('withDetails', () => {
     expect(edited).not.toBe(base);
   });
 
-  it('drops a cleared reason or blank note', () => {
-    const edited = withDetails(base, { note: '  ' });
+  it('drops a cleared reason or blank note, and keeps any OSM report', () => {
+    const reported = {
+      ...base,
+      osmReport: {
+        noteId: 42,
+        url: 'https://www.openstreetmap.org/note/42',
+        reportedAt: '2026-12-05T10:00:00.000Z',
+        status: 'open' as const,
+      },
+    };
+    const edited = withDetails(reported, { note: '  ' });
     expect(edited).not.toHaveProperty('reason');
     expect(edited).not.toHaveProperty('note');
     expect(edited.geometry).toBe(base.geometry);
+    expect(edited.osmReport).toEqual(reported.osmReport);
   });
 });
 
