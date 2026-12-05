@@ -538,8 +538,13 @@ OAuth 2.0 PKCE (`write_notes`), nearby duplicate-note check, current OSM way tag
     `parseFlag` (positive safe integer ID, OSM production or sandbox note URL, ISO date, `open`/`closed`, extra fields
     dropped). Pure helpers in `osm/format.ts` (distance midpoint, nearby-notes bbox, relevant tags, note text with way
     links and cap, iD and note URLs). Each rule confirmed to fail a test when removed or changed
-- [ ] `OsmReporter` adapter (`apps/web/src/osm/`) and OAuth 2.0 PKCE client (`write_notes`), configurable for OSM's
+- [x] `OsmReporter` adapter (`apps/web/src/osm/`) and OAuth 2.0 PKCE client (`write_notes`), configurable for OSM's
       dev sandbox
+  - `osm/types.ts` (`OsmReporter`, `NearbyOsmNote`, `OsmError`), `osm/config.ts` (`VITE_OSM_CLIENT_ID`,
+    `VITE_OSM_SITE_URL`, `VITE_OSM_API_URL`, defaulting sandbox API calls to `siteUrl`), `osm/oauth.ts` (RFC 7636
+    `S256` PKCE, CSRF state consumed once, tokens keyed by site, blocked-storage safe), and
+    `osm/openstreetmap/OpenStreetMapReporter.ts` (create note, open nearby notes, note status, way tags incl. 404/410).
+    Unit-tested; 29 mutation checks caught
 - [ ] Report-to-OSM UI in the flag editor (pre-filled note, nearby open notes, current way tags, OAuth connect, "Edit
       in iD" link) and reported/resolved status in `FlagList`
 - [ ] Playwright e2e with stubbed OSM API, plus manual sandbox verification (`master.apis.dev.openstreetmap.org`)
