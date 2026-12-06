@@ -9,7 +9,9 @@ import {
   deriveCodeChallenge,
   exchangeCode,
   loadOsmToken,
+  loopbackRedirectUrl,
   OSM_OAUTH_SCOPE,
+  osmTokenStorageKey,
   parseOAuthCallback,
   randomBase64Url,
   saveOsmToken,
@@ -139,11 +141,39 @@ describe('parseOAuthCallback', () => {
   });
 });
 
+describe('loopbackRedirectUrl', () => {
+  it('rewrites http://localhost to http://127.0.0.1 and ignores https or non-localhost', () => {
+    expect(
+      loopbackRedirectUrl({
+        protocol: 'http:',
+        hostname: 'localhost',
+        port: '8080',
+        pathname: '/',
+      }),
+    ).toBe('http://127.0.0.1:8080/');
+    expect(
+      loopbackRedirectUrl({ protocol: 'http:', hostname: 'localhost', port: '', pathname: '/app' }),
+    ).toBe('http://127.0.0.1/app');
+    expect(
+      loopbackRedirectUrl({
+        protocol: 'http:',
+        hostname: '127.0.0.1',
+        port: '8080',
+        pathname: '/',
+      }),
+    ).toBeUndefined();
+    expect(
+      loopbackRedirectUrl({ protocol: 'https:', hostname: 'localhost', port: '', pathname: '/' }),
+    ).toBeUndefined();
+  });
+});
+
 describe('token storage', () => {
   it('scopes tokens by siteUrl so sandbox and production stay separate', () => {
     const storage = memoryStorage();
     saveOsmToken(OSM_SITE_URL, 'prod-tok', storage);
     saveOsmToken('https://master.apis.dev.openstreetmap.org', 'dev-tok', storage);
+    expect(storage.getItem(osmTokenStorageKey(OSM_SITE_URL))).toBe('prod-tok');
     expect(loadOsmToken(OSM_SITE_URL, storage)).toBe('prod-tok');
     expect(loadOsmToken('https://master.apis.dev.openstreetmap.org', storage)).toBe('dev-tok');
     clearOsmToken(OSM_SITE_URL, storage);
@@ -234,15 +264,15 @@ describe('startOAuthLogin and completeOAuthCallback', () => {
     VITE_OSM_CLIENT_ID: 'cid-1',
   });
 
-  it('completes a round-trip login, verifies state, saves the token and returns flagId', async () => {
-    const session = memoryStorage();
-    const local = memoryStorage();
+  it('completes a round-trip login, verifies state, saves the token and preserves metadata', async () => {
+    const storage = memoryStorage();
     const authUrl = new URL(
       await startOAuthLogin({
         config,
-        redirectUri: 'http://localhost:5173/',
+        redirectUri: 'http://127.0.0.1:8080/',
         flagId: 'flag-42',
-        session,
+        openedInNewTab: true,
+        storage,
       }),
     );
     const state = authUrl.searchParams.get('state')!;
@@ -258,19 +288,17 @@ describe('startOAuthLogin and completeOAuthCallback', () => {
     const result = await completeOAuthCallback({
       search: `?code=ok-code&state=${encodeURIComponent(state)}`,
       config,
-      session,
-      local,
+      storage,
       fetchFn,
     });
-    expect(result).toEqual({ token: 'live-tok', flagId: 'flag-42' });
-    expect(loadOsmToken(config.siteUrl, local)).toBe('live-tok');
+    expect(result).toEqual({ token: 'live-tok', flagId: 'flag-42', openedInNewTab: true });
+    expect(loadOsmToken(config.siteUrl, storage)).toBe('live-tok');
 
     // Pending auth was consumed once: replaying the same callback is rejected.
     const replay = await completeOAuthCallback({
       search: `?code=ok-code&state=${encodeURIComponent(state)}`,
       config,
-      session,
-      local,
+      storage,
       fetchFn,
     });
     expect(replay).toEqual({
@@ -278,15 +306,47 @@ describe('startOAuthLogin and completeOAuthCallback', () => {
     });
   });
 
+  it('keeps pending state when aborted so React StrictMode’s second mount still succeeds', async () => {
+    const storage = memoryStorage();
+    const authUrl = new URL(
+      await startOAuthLogin({ config, redirectUri: 'http://127.0.0.1:8080/', storage }),
+    );
+    const search = `?code=ok-code&state=${encodeURIComponent(authUrl.searchParams.get('state')!)}`;
+
+    const controller = new AbortController();
+    const abortErr = new DOMException('Aborted', 'AbortError');
+    controller.abort();
+    await expect(
+      completeOAuthCallback({
+        search,
+        config,
+        storage,
+        signal: controller.signal,
+        fetchFn: vi.fn<typeof fetch>().mockRejectedValue(abortErr),
+      }),
+    ).rejects.toBe(abortErr);
+
+    const retry = await completeOAuthCallback({
+      search,
+      config,
+      storage,
+      fetchFn: vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ access_token: 'tok-2' }), { status: 200 }),
+        ),
+    });
+    expect(retry).toEqual({ token: 'tok-2' });
+  });
+
   it('rejects a mismatched CSRF state without calling the token endpoint', async () => {
-    const session = memoryStorage();
-    await startOAuthLogin({ config, redirectUri: 'http://localhost:5173/', session });
+    const storage = memoryStorage();
+    await startOAuthLogin({ config, redirectUri: 'http://127.0.0.1:8080/', storage });
     const fetchFn = vi.fn<typeof fetch>();
     const result = await completeOAuthCallback({
       search: '?code=ok&state=wrong-state',
       config,
-      session,
-      local: memoryStorage(),
+      storage,
       fetchFn,
     });
     expect(result).toEqual({
@@ -295,38 +355,57 @@ describe('startOAuthLogin and completeOAuthCallback', () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
-  it('returns the error and flagId when the user cancels on OSM', async () => {
-    const session = memoryStorage();
+  it('returns the error and metadata when the user cancels or token exchange fails', async () => {
+    const storage = memoryStorage();
     await startOAuthLogin({
       config,
-      redirectUri: 'http://localhost:5173/',
+      redirectUri: 'http://127.0.0.1:8080/',
       flagId: 'flag-7',
-      session,
+      openedInNewTab: true,
+      storage,
     });
-    const result = await completeOAuthCallback({
+    const denied = await completeOAuthCallback({
       search: '?error=access_denied&error_description=Cancelled',
       config,
-      session,
-      local: memoryStorage(),
+      storage,
     });
-    expect(result).toEqual({ error: 'Cancelled', flagId: 'flag-7' });
+    expect(denied).toEqual({ error: 'Cancelled', flagId: 'flag-7', openedInNewTab: true });
+
+    const authUrl = new URL(
+      await startOAuthLogin({
+        config,
+        redirectUri: 'http://127.0.0.1:8080/',
+        openedInNewTab: true,
+        storage,
+      }),
+    );
+    const failed = await completeOAuthCallback({
+      search: `?code=ok&state=${encodeURIComponent(authUrl.searchParams.get('state')!)}`,
+      config,
+      storage,
+      fetchFn: vi.fn<typeof fetch>().mockResolvedValue(new Response('', { status: 503 })),
+    });
+    expect(failed).toEqual({
+      error: 'OpenStreetMap sign-in failed (HTTP 503)',
+      openedInNewTab: true,
+    });
   });
 
   it('returns undefined when the URL is not a callback, and errors cleanly without clientId', async () => {
     expect(await completeOAuthCallback({ search: '', config })).toBeUndefined();
     const unconfigured = resolveOsmConfig({});
     await expect(
-      startOAuthLogin({ config: unconfigured, redirectUri: 'http://localhost:5173/' }),
+      startOAuthLogin({ config: unconfigured, redirectUri: 'http://127.0.0.1:8080/' }),
     ).rejects.toMatchObject({ kind: 'bad_request' });
 
-    const session = memoryStorage();
-    await startOAuthLogin({ config, redirectUri: 'http://localhost:5173/', session });
-    const raw = JSON.parse(session.getItem('brp:osm-oauth-pending')!) as { state: string };
+    const storage = memoryStorage();
+    await startOAuthLogin({ config, redirectUri: 'http://127.0.0.1:8080/', storage });
+    const raw = JSON.parse(storage.getItem('brp:osm-oauth-pending')!) as { state: string };
     expect(
       await completeOAuthCallback({
         search: `?code=ok&state=${raw.state}`,
         config: unconfigured,
-        session,
+        storage,
       }),
     ).toEqual({ error: 'OpenStreetMap sign-in is not configured.' });
   });

@@ -8,6 +8,8 @@ export default defineConfig({
     chunkSizeWarningLimit: 1200,
   },
   server: {
+    // Bind IPv4 loopback so both http://localhost and http://127.0.0.1 (required by OSM OAuth, ADR 0020) work.
+    host: '127.0.0.1',
     proxy: {
       // GraphHopper (services/routing). Same-origin from the browser's point of view, so no CORS setup. GH_URL points
       // it elsewhere, e.g. at the engine's container on another port (as e2e:live's contract tests already read it).

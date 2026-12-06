@@ -8,6 +8,8 @@ export interface OsmService {
   reporter: OsmReporter;
   token: string | undefined;
   authError: string | undefined;
+  /** Set when opened via `http://localhost`: the `http://127.0.0.1` URL OSM requires for local OAuth. */
+  loopbackUrl: string | undefined;
   connect: (flagId?: string) => Promise<void>;
   disconnect: () => void;
   clearAuthError: () => void;
@@ -25,6 +27,7 @@ export const OsmContext = createContext<OsmService>({
   reporter: defaultReporter,
   token: undefined,
   authError: undefined,
+  loopbackUrl: undefined,
   connect: async () => {},
   disconnect: () => {},
   clearAuthError: () => {},

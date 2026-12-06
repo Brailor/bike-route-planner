@@ -10,8 +10,21 @@ export interface PendingOsmAuth {
   state: string;
   codeVerifier: string;
   redirectUri: string;
-  /** Flag whose report panel started the login, so the app can reopen it on return. */
+  /** Flag whose report panel started the login, so same-tab fallback can reopen it on return. */
   flagId?: string;
+  /** True when opened in a separate tab so the callback tab can close after saving the token. */
+  openedInNewTab?: boolean;
+}
+
+/**
+ * OpenStreetMap's OAuth 2.0 server rejects plain `http://localhost` redirect URIs, allowing HTTP only on
+ * `http://127.0.0.1`. Returns the equivalent `127.0.0.1` URL when the app is opened via `http://localhost`.
+ */
+export function loopbackRedirectUrl(
+  loc: Pick<Location, 'protocol' | 'hostname' | 'port' | 'pathname'>,
+): string | undefined {
+  if (loc.protocol !== 'http:' || loc.hostname !== 'localhost') return undefined;
+  return `http://127.0.0.1${loc.port ? `:${loc.port}` : ''}${loc.pathname}`;
 }
 
 /** RFC 7636 base64url without padding. */
@@ -109,11 +122,11 @@ export async function exchangeCode(params: {
   return json.access_token;
 }
 
-const tokenKey = (siteUrl: string) => `${TOKEN_KEY_PREFIX}${siteUrl}`;
+export const osmTokenStorageKey = (siteUrl: string) => `${TOKEN_KEY_PREFIX}${siteUrl}`;
 
 export function loadOsmToken(siteUrl: string, storage: Storage = localStorage): string | undefined {
   try {
-    return storage.getItem(tokenKey(siteUrl)) || undefined;
+    return storage.getItem(osmTokenStorageKey(siteUrl)) || undefined;
   } catch {
     return undefined;
   }
@@ -121,7 +134,7 @@ export function loadOsmToken(siteUrl: string, storage: Storage = localStorage): 
 
 export function saveOsmToken(siteUrl: string, token: string, storage: Storage = localStorage) {
   try {
-    storage.setItem(tokenKey(siteUrl), token);
+    storage.setItem(osmTokenStorageKey(siteUrl), token);
   } catch {
     // Blocked storage: token lives in memory for this session only.
   }
@@ -129,7 +142,7 @@ export function saveOsmToken(siteUrl: string, token: string, storage: Storage = 
 
 export function clearOsmToken(siteUrl: string, storage: Storage = localStorage) {
   try {
-    storage.removeItem(tokenKey(siteUrl));
+    storage.removeItem(osmTokenStorageKey(siteUrl));
   } catch {
     // Nothing to clear when storage is blocked.
   }
@@ -139,10 +152,9 @@ function savePendingAuth(pending: PendingOsmAuth, storage: Storage) {
   storage.setItem(PENDING_AUTH_KEY, JSON.stringify(pending));
 }
 
-function takePendingAuth(storage: Storage): PendingOsmAuth | undefined {
+function readPendingAuth(storage: Storage): PendingOsmAuth | undefined {
   try {
     const raw = storage.getItem(PENDING_AUTH_KEY);
-    storage.removeItem(PENDING_AUTH_KEY);
     if (!raw) return undefined;
     const parsed = JSON.parse(raw) as Partial<PendingOsmAuth>;
     if (
@@ -155,6 +167,7 @@ function takePendingAuth(storage: Storage): PendingOsmAuth | undefined {
         codeVerifier: parsed.codeVerifier,
         redirectUri: parsed.redirectUri,
         ...(typeof parsed.flagId === 'string' && { flagId: parsed.flagId }),
+        ...(parsed.openedInNewTab === true && { openedInNewTab: true }),
       };
     }
     return undefined;
@@ -163,14 +176,24 @@ function takePendingAuth(storage: Storage): PendingOsmAuth | undefined {
   }
 }
 
+function clearPendingAuth(storage: Storage) {
+  try {
+    storage.removeItem(PENDING_AUTH_KEY);
+  } catch {
+    // Nothing to clear when storage is blocked.
+  }
+}
+
 /**
- * Prepares PKCE + CSRF state, saves them in `sessionStorage`, and returns the OSM authorize URL to navigate to.
+ * Prepares PKCE + CSRF state, saves them in `localStorage` (so a new tab can finish the flow across OSM's
+ * Cross-Origin-Opener-Policy), and returns the OSM authorize URL to open.
  */
 export async function startOAuthLogin(params: {
   config: OsmConfig;
   redirectUri: string;
   flagId?: string;
-  session?: Storage;
+  openedInNewTab?: boolean;
+  storage?: Storage;
 }): Promise<string> {
   if (!params.config.clientId) {
     throw new OsmError('OpenStreetMap sign-in is not configured', 'bad_request');
@@ -184,8 +207,9 @@ export async function startOAuthLogin(params: {
       codeVerifier,
       redirectUri: params.redirectUri,
       ...(params.flagId !== undefined && { flagId: params.flagId }),
+      ...(params.openedInNewTab && { openedInNewTab: true }),
     },
-    params.session ?? sessionStorage,
+    params.storage ?? localStorage,
   );
   return buildAuthorizeUrl({
     siteUrl: params.config.siteUrl,
@@ -197,7 +221,8 @@ export async function startOAuthLogin(params: {
 }
 
 export type CompleteOAuthResult =
-  { token: string; flagId?: string } | { error: string; flagId?: string };
+  | { token: string; flagId?: string; openedInNewTab?: boolean }
+  | { error: string; flagId?: string; openedInNewTab?: boolean };
 
 /**
  * Finishes an OSM OAuth redirect when `search` carries `?code=...&state=...` or `?error=...`.
@@ -206,37 +231,55 @@ export type CompleteOAuthResult =
 export async function completeOAuthCallback(params: {
   search: string;
   config: OsmConfig;
-  session?: Storage;
-  local?: Storage;
+  storage?: Storage;
   fetchFn?: typeof fetch;
   signal?: AbortSignal;
 }): Promise<CompleteOAuthResult | undefined> {
   const callback = parseOAuthCallback(params.search);
   if (!callback) return undefined;
 
-  const pending = takePendingAuth(params.session ?? sessionStorage);
+  const storage = params.storage ?? localStorage;
+  const pending = readPendingAuth(storage);
+  const meta = {
+    ...(pending?.flagId !== undefined && { flagId: pending.flagId }),
+    ...(pending?.openedInNewTab && { openedInNewTab: true }),
+  };
   if ('error' in callback) {
-    return {
-      error: callback.error,
-      ...(pending?.flagId !== undefined && { flagId: pending.flagId }),
-    };
+    clearPendingAuth(storage);
+    return { error: callback.error, ...meta };
   }
   if (!pending || pending.state !== callback.state) {
-    return { error: 'OpenStreetMap sign-in did not match this session. Please try again.' };
+    clearPendingAuth(storage);
+    return {
+      error: 'OpenStreetMap sign-in did not match this session. Please try again.',
+      ...meta,
+    };
   }
   if (!params.config.clientId) {
-    return { error: 'OpenStreetMap sign-in is not configured.' };
+    clearPendingAuth(storage);
+    return { error: 'OpenStreetMap sign-in is not configured.', ...meta };
   }
 
-  const token = await exchangeCode({
-    siteUrl: params.config.siteUrl,
-    clientId: params.config.clientId,
-    redirectUri: pending.redirectUri,
-    code: callback.code,
-    codeVerifier: pending.codeVerifier,
-    fetchFn: params.fetchFn,
-    signal: params.signal,
-  });
-  saveOsmToken(params.config.siteUrl, token, params.local ?? localStorage);
-  return { token, ...(pending.flagId !== undefined && { flagId: pending.flagId }) };
+  try {
+    const token = await exchangeCode({
+      siteUrl: params.config.siteUrl,
+      clientId: params.config.clientId,
+      redirectUri: pending.redirectUri,
+      code: callback.code,
+      codeVerifier: pending.codeVerifier,
+      fetchFn: params.fetchFn,
+      signal: params.signal,
+    });
+    // Consume the pending state only once the exchange wasn't aborted (React StrictMode aborts the first mount).
+    clearPendingAuth(storage);
+    saveOsmToken(params.config.siteUrl, token, storage);
+    return { token, ...meta };
+  } catch (err) {
+    if (params.signal?.aborted) throw err;
+    clearPendingAuth(storage);
+    return {
+      error: err instanceof OsmError ? err.message : 'OpenStreetMap sign-in failed.',
+      ...meta,
+    };
+  }
 }

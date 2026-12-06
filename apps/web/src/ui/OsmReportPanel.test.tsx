@@ -55,6 +55,7 @@ function renderPanel(
     reporter,
     token: 'tok-1',
     authError: undefined,
+    loopbackUrl: undefined,
     connect: vi.fn<OsmService['connect']>().mockResolvedValue(undefined),
     disconnect: vi.fn<OsmService['disconnect']>(),
     clearAuthError: vi.fn<OsmService['clearAuthError']>(),
@@ -189,13 +190,22 @@ describe('OsmReportPanel', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('shows Connect OpenStreetMap when signed out, and unconfigured notice without clientId', async () => {
+  it('shows Connect OpenStreetMap when signed out, loopback warning on http://localhost, and unconfigured notice without clientId', async () => {
     const { service } = renderPanel({
       service: { token: undefined, authError: 'Cancelled' },
     });
     expect(screen.getByRole('alert')).toHaveTextContent('Cancelled');
     await userEvent.click(screen.getByRole('button', { name: 'Connect OpenStreetMap' }));
     expect(service.connect).toHaveBeenCalledWith('flag-1');
+
+    // On http://localhost, OSM rejects the redirect URI: show a clickable 127.0.0.1 link instead.
+    renderPanel({
+      service: { token: undefined, loopbackUrl: 'http://127.0.0.1:8080/' },
+    });
+    expect(screen.getByRole('link', { name: 'http://127.0.0.1:8080/' })).toHaveAttribute(
+      'href',
+      'http://127.0.0.1:8080/',
+    );
 
     // Without clientId, note posting says so while keeping Edit in iD available.
     renderPanel({

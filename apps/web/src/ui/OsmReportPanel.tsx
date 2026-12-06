@@ -22,7 +22,7 @@ interface OsmReportPanelProps {
  * Checks nearby open notes for duplicates and fetches the affected ways' current OSM tags before posting.
  */
 export function OsmReportPanel({ flag, onClose }: OsmReportPanelProps) {
-  const { config, reporter, token, authError, connect, disconnect, clearAuthError } =
+  const { config, reporter, token, authError, loopbackUrl, connect, disconnect, clearAuthError } =
     useContext(OsmContext);
   const { setFlagOsmReport } = usePlanner.getState();
 
@@ -196,6 +196,11 @@ export function OsmReportPanel({ flag, onClose }: OsmReportPanelProps) {
           OpenStreetMap note posting isn’t configured in this build. You can still edit the way
           directly in iD.
         </p>
+      ) : loopbackUrl ? (
+        <p className="status status--warning" role="status">
+          OpenStreetMap doesn’t allow sign-in from <code>http://localhost</code>. Open the app at{' '}
+          <a href={loopbackUrl}>{loopbackUrl}</a> to connect.
+        </p>
       ) : (
         <>
           <div className="flag-panel__actions">
@@ -208,7 +213,7 @@ export function OsmReportPanel({ flag, onClose }: OsmReportPanelProps) {
             </button>
           </div>
           <p className="field__hint">
-            Signs in with your OSM account so local mappers can reply or notify you when fixed.
+            Opens OpenStreetMap in a new tab so local mappers can reply or notify you when fixed.
           </p>
         </>
       )}

@@ -559,9 +559,10 @@ OAuth 2.0 PKCE (`write_notes`), nearby duplicate-note check, current OSM way tag
     token-expiry recovery keeping the draft note intact. `apps/web/Dockerfile` also takes optional `VITE_OSM_CLIENT_ID`
     and `VITE_OSM_SITE_URL` build args
 - [ ] Manual sandbox verification (for the user): register a public OAuth 2.0 app on
-      `https://master.apis.dev.openstreetmap.org` (`write_notes`, redirect URI `http://localhost:5173/`), set
-      `VITE_OSM_CLIENT_ID` and `VITE_OSM_SITE_URL` in `apps/web/.env.local`, and test connecting, posting a note and
-      checking its status end to end before registering a production client on `openstreetmap.org`
+      `https://master.apis.dev.openstreetmap.org` (`write_notes`, redirect URI `http://127.0.0.1:8080/` or
+      `http://127.0.0.1:5173/` — OSM rejects plain `http://localhost`), set `VITE_OSM_CLIENT_ID` and
+      `VITE_OSM_SITE_URL` in `apps/web/.env.local`, open the app on `127.0.0.1`, and test connecting (in a new tab),
+      posting a note and checking its status end to end before registering a production client on `openstreetmap.org`
 
 ### M5: Station-to-station discovery
 
