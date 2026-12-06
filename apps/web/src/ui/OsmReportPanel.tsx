@@ -177,12 +177,26 @@ export function OsmReportPanel({ flag, onClose }: OsmReportPanelProps) {
         </p>
       )}
 
-      {!config.clientId ? (
+      {token ? (
+        <div className="flag-panel__actions">
+          <button
+            type="button"
+            className="button button--primary"
+            disabled={submitting || !text.trim()}
+            onClick={() => void submit()}
+          >
+            {submitting ? 'Posting…' : 'Post OSM note'}
+          </button>
+          <button type="button" className="button" disabled={submitting} onClick={disconnect}>
+            Disconnect OSM
+          </button>
+        </div>
+      ) : !config.clientId ? (
         <p className="field__hint">
           OpenStreetMap note posting isn’t configured in this build. You can still edit the way
           directly in iD.
         </p>
-      ) : !token ? (
+      ) : (
         <>
           <div className="flag-panel__actions">
             <button
@@ -197,20 +211,6 @@ export function OsmReportPanel({ flag, onClose }: OsmReportPanelProps) {
             Signs in with your OSM account so local mappers can reply or notify you when fixed.
           </p>
         </>
-      ) : (
-        <div className="flag-panel__actions">
-          <button
-            type="button"
-            className="button button--primary"
-            disabled={submitting || !text.trim()}
-            onClick={() => void submit()}
-          >
-            {submitting ? 'Posting…' : 'Post OSM note'}
-          </button>
-          <button type="button" className="button" disabled={submitting} onClick={disconnect}>
-            Disconnect OSM
-          </button>
-        </div>
       )}
 
       <div className="flag-panel__actions">

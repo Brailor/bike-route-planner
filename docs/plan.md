@@ -553,7 +553,15 @@ OAuth 2.0 PKCE (`write_notes`), nearby duplicate-note check, current OSM way tag
     `too_steep` caution, connect/disconnect, 401/403 re-auth handling, "Edit in iD" link), and `FlagList`
     (`OSM #<id> · Reported / Resolved` badge + "Check status" refresh). Unit, provider and component tests; 15
     mutation checks caught
-- [ ] Playwright e2e with stubbed OSM API, plus manual sandbox verification (`master.apis.dev.openstreetmap.org`)
+- [x] Playwright e2e with stubbed OSM API (`apps/web/e2e/osm-report.spec.ts`)
+  - Covers the full flow: iD deep link with way ID, nearby duplicate-note warning, current way tags enriching the note,
+    posting with Bearer auth, persistence across reload, refreshing status from `Reported` to `Resolved`, and 401
+    token-expiry recovery keeping the draft note intact. `apps/web/Dockerfile` also takes optional `VITE_OSM_CLIENT_ID`
+    and `VITE_OSM_SITE_URL` build args
+- [ ] Manual sandbox verification (for the user): register a public OAuth 2.0 app on
+      `https://master.apis.dev.openstreetmap.org` (`write_notes`, redirect URI `http://localhost:5173/`), set
+      `VITE_OSM_CLIENT_ID` and `VITE_OSM_SITE_URL` in `apps/web/.env.local`, and test connecting, posting a note and
+      checking its status end to end before registering a production client on `openstreetmap.org`
 
 ### M5: Station-to-station discovery
 

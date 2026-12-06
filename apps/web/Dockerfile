@@ -7,6 +7,9 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile
 COPY apps/web apps/web
+# Optional build-time OSM OAuth 2.0 public client settings (ADR 0020).
+ARG VITE_OSM_CLIENT_ID
+ARG VITE_OSM_SITE_URL
 RUN pnpm --filter web build
 
 FROM caddy:2.11.7-alpine

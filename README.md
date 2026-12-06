@@ -144,6 +144,8 @@ The engine's settings are in `services/routing/config.yml` (what it must keep is
 
 Satellite photos need an ArcGIS Location Platform API key (free tier): copy `apps/web/.env.example` to `apps/web/.env.local` and set `VITE_ESRI_API_KEY`. Without it, the map offers the other backgrounds only.
 
+Reporting flagged sections as OpenStreetMap notes (ADR 0020) needs a public OAuth 2.0 client ID (`write_notes` scope, with your app URL as redirect URI) set in `VITE_OSM_CLIENT_ID` (and `VITE_OSM_SITE_URL=https://master.apis.dev.openstreetmap.org` when testing against OSM's dev sandbox). Without it, flags still offer an "Edit in iD" link.
+
 The Vite dev server proxies `/gh/*` to `http://localhost:8989` (or `GH_URL`) and `/geo/*` to the Photon geocoder (`https://photon.komoot.io` for now), so the browser never deals with CORS.
 
 ---
